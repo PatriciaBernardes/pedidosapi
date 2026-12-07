@@ -1,0 +1,453 @@
+{
+  "info": {
+    "name": "Pedidos API",
+    "description": "Coleção de testes de contrato da Pedidos API. Execute na ordem das pastas (01 -> 04) para que os ids criados alimentem os requests seguintes.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8080" },
+    { "key": "produtoId", "value": "" },
+    { "key": "pedidoId", "value": "" },
+    { "key": "pagamentoId", "value": "" },
+    { "key": "idempotencyKey", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "01 Produtos",
+      "item": [
+        {
+          "name": "1. POST Criar produto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Header Location presente\", () => pm.response.to.have.header(\"Location\"));",
+                  "pm.test(\"Content-Type e JSON\", () => pm.response.to.be.json);",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Resposta traz id\", () => pm.expect(body.id).to.be.a(\"number\"));",
+                  "pm.test(\"Produto nasce ativo\", () => pm.expect(body.ativo).to.eql(true));",
+                  "pm.test(\"Preco preservado\", () => pm.expect(Number(body.preco)).to.eql(150));",
+                  "",
+                  "pm.collectionVariables.set(\"produtoId\", body.id);",
+                  "console.log(\"produtoId =\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Cadeira Postman\",\n  \"descricao\": \"Criada pela coleção de testes\",\n  \"preco\": 150.00,\n  \"estoque\": 10\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/produtos",
+            "description": "Cria o produto usado em toda a coleção. Grava o id em {{produtoId}}."
+          }
+        },
+        {
+          "name": "2. GET Listar produtos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Resposta e uma pagina\", () => {",
+                  "    pm.expect(body).to.have.property(\"content\");",
+                  "    pm.expect(body).to.have.property(\"totalElements\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/produtos?size=5",
+            "description": "Verifica paginação da listagem."
+          }
+        },
+        {
+          "name": "3. GET Buscar produto por id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"E o produto criado\", () => {",
+                  "    pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get(\"produtoId\"));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/produtos/{{produtoId}}",
+            "description": "Prova que o id gravado no request 1 existe de fato no banco."
+          }
+        },
+        {
+          "name": "4. PATCH Atualizar produto",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Nome atualizado\", () => pm.expect(body.nome).to.eql(\"Cadeira Postman Editada\"));",
+                  "pm.test(\"Preco atualizado\", () => pm.expect(Number(body.preco)).to.eql(175));",
+                  "pm.test(\"Estoque atualizado\", () => pm.expect(body.estoque).to.eql(8));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nome\": \"Cadeira Postman Editada\",\n  \"descricao\": \"Atualizada pela coleção\",\n  \"preco\": 175.00,\n  \"estoque\": 8\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/produtos/{{produtoId}}",
+            "description": "Deixa o produto com preço 175 e estoque 8. O pedido usará esse preço."
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 Pedidos",
+      "item": [
+        {
+          "name": "1. POST Criar pedido",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (!pm.collectionVariables.get(\"idempotencyKey\")) {",
+                  "    pm.collectionVariables.set(\"idempotencyKey\", \"pm-\" + Date.now());",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201 Created\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Header Location presente\", () => pm.response.to.have.header(\"Location\"));",
+                  "pm.test(\"Nao e replay\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Idempotency-Replayed\")).to.not.eql(\"true\");",
+                  "});",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Nasce AGUARDANDO_PAGAMENTO\", () => pm.expect(body.status).to.eql(\"AGUARDANDO_PAGAMENTO\"));",
+                  "pm.test(\"Total calculado\", () => pm.expect(Number(body.total)).to.be.above(0));",
+                  "",
+                  "pm.collectionVariables.set(\"pedidoId\", body.id);",
+                  "console.log(\"pedidoId =\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"produtoId\": {{produtoId}}, \"quantidade\": 2 }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/pedidos",
+            "description": "Cria o pedido. O pre-request gera a Idempotency-Key uma única vez e o request seguinte a reutiliza."
+          }
+        },
+        {
+          "name": "2. POST Repetir pedido (idempotencia)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 no replay\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Marcado como replay\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Idempotency-Replayed\")).to.eql(\"true\");",
+                  "});",
+                  "pm.test(\"Devolve o mesmo pedido\", () => {",
+                  "    pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get(\"pedidoId\"));",
+                  "});",
+                  "",
+                  "pm.collectionVariables.unset(\"idempotencyKey\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotencyKey}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"produtoId\": {{produtoId}}, \"quantidade\": 2 }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/pedidos",
+            "description": "Prova a idempotência por HTTP: mesma chave, mesmo conteúdo, sem duplicar pedido."
+          }
+        },
+        {
+          "name": "3. GET Listar pedidos",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Filtro de status aplicado\", () => {",
+                  "    body.content.forEach(p => pm.expect(p.status).to.eql(\"AGUARDANDO_PAGAMENTO\"));",
+                  "});",
+                  "pm.test(\"DTO resumo nao traz itens\", () => {",
+                  "    if (body.content.length > 0) {",
+                  "        pm.expect(body.content[0]).to.not.have.property(\"itens\");",
+                  "    }",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/pedidos?status=AGUARDANDO_PAGAMENTO",
+            "description": "Verifica filtro por status e ausência de N+1 (listagem sem itens)."
+          }
+        },
+        {
+          "name": "4. GET Buscar pedido por id",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Pedido traz itens\", () => {",
+                  "    pm.expect(body.itens).to.be.an(\"array\").that.is.not.empty;",
+                  "});",
+                  "pm.test(\"Item tem preco congelado\", () => {",
+                  "    pm.expect(body.itens[0]).to.have.property(\"precoUnitario\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/pedidos/{{pedidoId}}",
+            "description": "Detalhe do pedido: traz itens e o preço congelado no item."
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 Pagamentos",
+      "item": [
+        {
+          "name": "1. POST Criar pagamento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201 Created\", () => pm.response.to.have.status(201));",
+                  "",
+                  "const body = pm.response.json();",
+                  "",
+                  "pm.test(\"Pagamento PENDENTE\", () => pm.expect(body.status).to.eql(\"PENDENTE\"));",
+                  "",
+                  "pm.collectionVariables.set(\"pagamentoId\", body.id);",
+                  "console.log(\"pagamentoId =\", body.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metodo\": \"PIX\",\n  \"valor\": 350.00\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/pedidos/{{pedidoId}}/pagamentos",
+            "description": "Valor 350 = 2 unidades x 175 definidos no PATCH do produto."
+          }
+        },
+        {
+          "name": "2. POST Aprovar pagamento",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Pagamento APROVADO\", () => pm.expect(pm.response.json().status).to.eql(\"APROVADO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/pagamentos/{{pagamentoId}}/aprovacao",
+            "description": "Aprova o pagamento. Deve mudar o estado do pedido para PAGO."
+          }
+        },
+        {
+          "name": "3. GET Verificar pedido pago",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Pedido virou PAGO\", () => pm.expect(pm.response.json().status).to.eql(\"PAGO\"));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/pedidos/{{pedidoId}}",
+            "description": "Teste de integração real: aprovar pagamento mudou o estado do pedido, atravessando dois controllers."
+          }
+        }
+      ]
+    },
+    {
+      "name": "04 Erros",
+      "item": [
+        {
+          "name": "1. POST Pedido sem Idempotency-Key",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Content-Type e problem+json\", () => {",
+                  "    pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"produtoId\": {{produtoId}}, \"quantidade\": 1 }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/pedidos",
+            "description": "Header obrigatório ausente: valida o handler de MissingRequestHeaderException."
+          }
+        },
+        {
+          "name": "2. POST Pedido acima do estoque",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 422\", () => pm.response.to.have.status(422));",
+                  "pm.test(\"Titulo do problema\", () => {",
+                  "    pm.expect(pm.response.json().title).to.eql(\"Estoque insuficiente\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{$guid}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"itens\": [\n    { \"produtoId\": {{produtoId}}, \"quantidade\": 9999 }\n  ]\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{baseUrl}}/api/v1/pedidos",
+            "description": "Quantidade muito acima do estoque: valida a regra de negócio e o ProblemDetail 422."
+          }
+        },
+        {
+          "name": "3. GET Pedido inexistente",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/pedidos/999999",
+            "description": "Recurso inexistente: valida o handler de exceção de não encontrado."
+          }
+        }
+      ]
+    }
+  ]
+}
